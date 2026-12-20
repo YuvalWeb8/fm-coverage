@@ -275,11 +275,27 @@ async function osmBuildings(b){
   for(const e of (await r.json()).elements){const t=e.tags||{},h=parseFloat(t.height)||parseFloat(t['building:levels'])*3.2;if(e.center&&h>=18&&h<500)out.push([e.center.lat,e.center.lon,h])}
   return out;
 }
+const HF={w:34.94,s:32.75,e:35.11,n:32.86,url:'https://gisserver.haifa.muni.il/arcgiswebadaptor/rest/services/PublicSite/Haifa_BaseMap_2022/MapServer/6/query'};
+let hfCache=null;
+async function haifaBuildings(b){ // שכבת "מבנים" במפת הבסיס של עיריית חיפה: כל הבניינים, שטח + Elevation
+  if(b.w>=HF.e||b.e<=HF.w||b.s>=HF.n||b.n<=HF.s)return undefined;
+  if(hfCache)return hfCache;
+  const out=[];
+  for(let off=0;off<70000;off+=5000){
+    const d=await jsonp(HF.url+'?f=json&where=Shape_Area%3E%3D120&outFields=Elevation,Shape_Area&returnGeometry=true&returnZ=false&outSR=4326&maxAllowableOffset=0.0002&geometryPrecision=4&orderByFields=OBJECTID&resultRecordCount=5000&resultOffset='+off,30000);
+    if(!d.features)throw new Error('haifa');
+    for(const f of d.features){const g=f.geometry,p=g&&g.rings&&g.rings[0]&&g.rings[0][0],a=f.attributes;if(p)out.push([p[1],p[0],a.Elevation,a.Shape_Area||200])}
+    if(!d.exceededTransferLimit)break;
+  }
+  if(!out.length)throw new Error('haifa');
+  return hfCache=out;
+}
 async function loadBuildings(b,R){
-  const[ta,osm]=await Promise.all([taBuildings(b).catch(()=>null),R<=60?osmBuildings(b).catch(()=>null):undefined]);
+  const[ta,osm,hf]=await Promise.all([taBuildings(b).catch(()=>null),R<=60?osmBuildings(b).catch(()=>null):undefined,haifaBuildings(b).catch(()=>null)]);
+  if(hf)return{list:(ta||[]).concat(osm?(ta?osm.filter(p=>!(p[0]>TA.s&&p[0]<TA.n&&p[1]>TA.w&&p[1]<TA.e)):osm):[]),ta,osm,hf};
   let list=ta||[];
   if(osm)list=list.concat(ta?osm.filter(p=>!(p[0]>TA.s&&p[0]<TA.n&&p[1]>TA.w&&p[1]<TA.e)):osm);
-  return{list,ta,osm};
+  return{list,ta,osm,hf};
 }
 
 /* ---------- מזג אוויר: Open-Meteo, משדר + 4 נקודות באזור ---------- */
@@ -357,6 +373,22 @@ async function run(){
       const dx=(p[1]-lng)*111.32*cosl,dy=(p[0]-lat)*110.57,j=Math.round(Math.hypot(dx,dy)/ds);if(j<1||j>NS)continue;
       const ix=(((Math.round(Math.atan2(dx,dy)*NA/(2*Math.PI))%NA)+NA)%NA)*NS+j-1;bn[ix]++;bh[ix]+=p[2];
     }
+    // חיפה: כל הבניינים. שדה Elevation מזוהה אוטומטית – גובה גג מעל פני הים (פחות גובה הקרקע), גובה מבנה, או לא שמיש
+    const fa=new Float32Array(NA*NS),fh=new Float32Array(NA*NS);let hfN=0,hfMode=0;
+    if(bld&&bld.hf){
+      const q=[];
+      for(const p of bld.hf){
+        const dx=(p[1]-lng)*111.32*cosl,dy=(p[0]-lat)*110.57,j=Math.round(Math.hypot(dx,dy)/ds);if(j<1||j>NS)continue;
+        q.push([(((Math.round(Math.atan2(dx,dy)*NA/(2*Math.PI))%NA)+NA)%NA)*NS+j-1,p[2],elev(p[0],p[1],z),p[3]]);
+      }
+      hfN=q.length;
+      const med=a=>a.length?a.sort((x,y)=>x-y)[a.length>>1]:NaN,ok=q.filter(v=>v[1]!=null),mD=med(ok.map(v=>v[1]-v[2])),mE=med(ok.map(v=>v[1]));
+      hfMode=mD>=3&&mD<=40?1:mE>=3&&mE<=40?2:0;
+      for(const v of q){
+        const h=v[1]==null||!hfMode?12:hfMode===1?v[1]-v[2]:v[1];
+        fa[v[0]]+=v[3];fh[v[0]]+=Math.min(150,Math.max(3,h))*v[3];
+      }
+    }
     for(let a=0;a<NA;a++){
       if(a%24===0){prog(.15+.8*a/NA);await tick()}
       const az=a*2*Math.PI/NA,sa=Math.sin(az),ca=Math.cos(az),cstA=cst-patt(az,az0);
@@ -366,6 +398,7 @@ async function run(){
         hp[i]=elev(la,lo,z);cc[i]=useCl?clutter(la,lo,z):0;
         let ch=CH[cc[i]];const bi=a*NS+i-1,n=bn[bi];
         if(n){cc[i]=1;ch=Math.max(ch,CH[1]+Math.min(1,n*1500/(cellA*(i-0.5)*1e6))*(bh[bi]/n-CH[1]))} // גג ממוצע משוקלל לפי צפיפות המגדלים בתא
+        if(fa[bi]){const fr=Math.min(1,fa[bi]*2.5/(cellA*(i-0.5)*1e6));if(fr>0.15){cc[i]=1;ch=Math.max(fr*fh[bi]/fa[bi],n?ch:0)}} // חיפה: גובה ממוצע לפי שטח בנוי בתא
         ob[i]=hp[i]+ch;
       }
       let sum=0;
@@ -377,7 +410,7 @@ async function run(){
         EV[ix]=E;
         if(E>=thr){C[ix]=E>=thr+30?4:E>=thr+20?3:E>=thr+10?2:1;aCov+=ar;if(d>maxD)maxD=d}
         else if(E0>=thr){
-          if((useCl||useB)&&E0-diffLoss(hp,hp,j,hT,hp[j]+hrx)>=thr){C[ix]=6;aBld+=ar}else{C[ix]=5;aTer+=ar}
+          if((useCl||useB||hfN)&&E0-diffLoss(hp,hp,j,hT,hp[j]+hrx)>=thr){C[ix]=6;aBld+=ar}else{C[ix]=5;aTer+=ar}
         }
       }
     }
@@ -423,7 +456,8 @@ async function run(){
     if(bld){
       const src=[];
       if(bld.ta)src.push('GIS עיריית תל אביב-יפו: '+bld.ta.length+' מבנים');else if(bld.ta===null)src.push('<span class="err">GIS עיריית תל אביב לא נטען</span>');
-      if(bld.osm)src.push('OpenStreetMap (חיפה ושאר הערים): '+bld.osm.length+' מבנים');else if(bld.osm===null)src.push('<span class="err">מבני OpenStreetMap לא נטענו</span>');else src.push('ברדיוס מעל 60 ק״מ לא נטענים מבני OpenStreetMap');
+      if(bld.hf)src.push('GIS עיריית חיפה: '+hfN+' מבנים ('+['ללא נתוני גובה שמישים – לפי שטח בנוי בלבד','גובה גג פחות גובה הקרקע','לפי שדה הגובה'][hfMode]+')');else if(bld.hf===null)src.push('<span class="err">GIS עיריית חיפה לא נטען</span>');
+      if(bld.osm)src.push('OpenStreetMap (שאר הערים): '+bld.osm.length+' מבנים');else if(bld.osm===null)src.push('<span class="err">מבני OpenStreetMap לא נטענו</span>');else src.push('ברדיוס מעל 60 ק״מ לא נטענים מבני OpenStreetMap');
       h+='<div class="note">מבנים גבוהים (18 מ׳ ומעלה) לפי גובה אמיתי – '+src.join(' · ')+'.</div>';
     }
     h+='<div class="note">'+(useCl?'מבנים וצמחייה: אזורים בנויים ויערות מזוהים ממפת OpenStreetMap ומחושבים כגובה גגות ממוצע (12 מ׳) והפסד גג-לרחוב – לא גובה מדויק של כל בניין. ':'')+'מקלט בגובה 1.5 מ׳. מודל מקורב, לא מחליף מדידה בשטח.</div>';
