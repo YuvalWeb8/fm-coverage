@@ -2,116 +2,248 @@
 <html lang="he" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#060914">
 <title>סימולטור כיסוי משדר FM</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&display=swap">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
 <style>
-*{box-sizing:border-box}
-html,body{margin:0;height:100%;font:14px/1.4 system-ui,-apple-system,"Segoe UI",Arial,sans-serif;background:#0f172a;color:#e2e8f0}
-#map{position:absolute;inset:0;direction:ltr}
-#panel{position:absolute;z-index:1000;left:0;right:0;bottom:0;max-height:52vh;overflow:auto;background:#0f172aee;border-top:1px solid #334155;padding:10px 12px;border-radius:14px 14px 0 0}
-@media(min-width:760px){#panel{left:auto;right:12px;top:12px;bottom:auto;width:330px;max-height:calc(100% - 24px);border:1px solid #334155;border-radius:14px}}
-#head{display:flex;justify-content:space-between;align-items:center;gap:8px}
-h1{font-size:16px;margin:0}
-#tog{background:none;border:1px solid #475569;color:#e2e8f0;border-radius:8px;padding:2px 10px;font-size:16px}
-#panel.min #body{display:none}
-#pos{color:#fbbf24;margin:6px 0;font-size:13px}
+:root{--bg:#060914;--glass:rgba(12,17,32,.8);--line:rgba(255,255,255,.1);--tx:#e8edf7;--mut:#8b95ab;--a1:#22d3ee;--a2:#a78bfa;--hot:#f43f5e}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:var(--bg);color:var(--tx);font:14px/1.45 Rubik,system-ui,sans-serif;overflow:hidden}
+button,input,select{font:inherit;color:inherit}
+#map{position:fixed;inset:0;direction:ltr;background:var(--bg)}
+.glass{background:var(--glass);-webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%);border:1px solid var(--line);box-shadow:0 10px 40px rgba(0,0,0,.45)}
+
+/* חיפוש */
+#search{position:fixed;z-index:1001;top:max(10px,env(safe-area-inset-top));left:10px;right:10px;display:flex;border-radius:16px;overflow:hidden}
+#search input{flex:1;min-width:0;background:none;border:0;outline:0;padding:13px 14px;font-size:15px}
+#search input::placeholder{color:var(--mut)}
+#search button{border:0;background:linear-gradient(135deg,var(--a1),var(--a2));width:50px;display:grid;place-items:center;cursor:pointer}
+#toast{position:fixed;z-index:1001;top:calc(max(10px,env(safe-area-inset-top)) + 56px);left:50%;transform:translateX(-50%);padding:6px 14px;border-radius:99px;font-size:13px;display:none;white-space:nowrap}
+
+/* לוח */
+#sheet{position:fixed;z-index:1000;left:0;right:0;bottom:0;max-height:56vh;display:flex;flex-direction:column;border-radius:24px 24px 0 0;padding:0 14px calc(12px + env(safe-area-inset-bottom))}
+#grip{border:0;background:none;padding:9px 0 7px;cursor:pointer}
+#grip::before{content:"";display:block;width:44px;height:4px;border-radius:9px;background:rgba(255,255,255,.28);margin:auto}
+header{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.logo{font-weight:700;letter-spacing:.08em;font-size:15px;direction:ltr}
+.logo b{background:linear-gradient(90deg,var(--a1),var(--a2));-webkit-background-clip:text;background-clip:text;color:transparent}
+.seg{display:flex;background:rgba(255,255,255,.06);border-radius:12px;padding:3px}
+.seg button{border:0;background:none;padding:6px 11px;border-radius:9px;font-size:13px;color:var(--mut);cursor:pointer}
+.seg button.on{background:rgba(255,255,255,.13);color:#fff}
+.tabs{display:flex;gap:18px;border-bottom:1px solid var(--line);margin-bottom:10px}
+.tabs button{border:0;background:none;padding:6px 2px 9px;color:var(--mut);font-weight:500;border-bottom:2px solid transparent;margin-bottom:-1px;cursor:pointer}
+.tabs button.on{color:#fff;border-color:var(--a1)}
+.tab{display:none;overflow:auto;min-height:0}
+.tab.on{display:block}
+#sheet.min .tabs,#sheet.min .tab{display:none}
+#pos{font-size:13px;color:var(--a1);margin-bottom:9px;direction:rtl}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-label{display:block;font-size:12px;color:#94a3b8}
-input[type=number],select{width:100%;margin-top:2px;padding:7px;border-radius:8px;border:1px solid #475569;background:#1e293b;color:#fff;font-size:15px}
-.full{grid-column:1/-1}
-.chk{display:flex;align-items:center;gap:8px;font-size:14px;color:#e2e8f0;margin:10px 0}
-.chk input{width:18px;height:18px}
-#go{width:100%;padding:11px;border:0;border-radius:10px;background:#2563eb;color:#fff;font-size:16px;font-weight:600}
-#go:disabled{background:#475569}
-#out{margin-top:10px;font-size:13px}
-#out b{color:#fff}
-.lg{display:flex;flex-wrap:wrap;gap:4px 12px;margin:8px 0}
-.lg span{display:flex;align-items:center;gap:5px}
-.lg i{width:14px;height:14px;border-radius:3px;display:inline-block}
-.note{color:#94a3b8;font-size:12px;margin-top:6px}
-.err{color:#f87171}
+.fld{display:block;background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:13px;padding:6px 11px 4px;transition:border-color .2s}
+.fld:focus-within{border-color:var(--a1)}
+.fld span{display:block;font-size:11px;color:var(--mut)}
+.fld input,.fld select{width:100%;background:none;border:0;outline:0;font-size:16px;font-weight:500;padding:2px 0;font-variant-numeric:tabular-nums}
+.fld select option{background:#0d1424}
+.sws{display:flex;flex-wrap:wrap;gap:8px 18px;margin:12px 2px}
+.sw{display:flex;align-items:center;gap:8px;cursor:pointer}
+.sw input{appearance:none;-webkit-appearance:none;width:38px;height:22px;border-radius:99px;background:#2b3349;position:relative;transition:.2s;cursor:pointer;flex:none}
+.sw input::after{content:"";position:absolute;top:3px;right:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:.2s}
+.sw input:checked{background:linear-gradient(90deg,var(--a1),var(--a2))}
+.sw input:checked::after{transform:translateX(-16px)}
+#go{width:100%;border:0;border-radius:14px;padding:13px;font-size:16px;font-weight:700;color:#04111a;background:linear-gradient(90deg,var(--a1),var(--a2));box-shadow:0 6px 24px rgba(34,211,238,.35);cursor:pointer;position:relative;overflow:hidden}
+#go:disabled{background:#2b3349;color:var(--mut);box-shadow:none}
+#bar{position:absolute;inset:auto 0 0 auto;height:4px;width:0;background:#fff;transition:width .15s}
+#st{font-size:12px;color:var(--mut);min-height:18px;margin-top:6px;text-align:center}
+.err{color:#fb7185}
+
+/* תוצאות */
+.lg{display:grid;grid-template-columns:20px 1fr auto;gap:7px 10px;align-items:center;margin-bottom:12px}
+.lg i{width:20px;height:14px;border-radius:5px;box-shadow:0 0 10px var(--c);background:var(--c)}
+.lg i.h{background:repeating-linear-gradient(45deg,var(--c) 0 3px,transparent 3px 6px);box-shadow:none;border:1px solid var(--c)}
+.lg u{text-decoration:none;direction:ltr;font-variant-numeric:tabular-nums;color:var(--mut);font-size:13px}
+.lg .hd{grid-column:1/-1;display:flex;justify-content:space-between;font-size:11px;color:var(--mut)}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+.card{padding:9px 12px;border-radius:14px;background:rgba(255,255,255,.045);border:1px solid var(--line)}
+.card small{color:var(--mut);font-size:11px;display:block}
+.card b{font-size:19px;font-variant-numeric:tabular-nums}
+.card em{font-style:normal;color:var(--mut);font-size:12px}
+.wx{border-radius:14px;padding:10px 12px;margin-bottom:10px;border:1px solid var(--line);background:linear-gradient(135deg,rgba(34,211,238,.1),rgba(167,139,250,.1))}
+.note{color:var(--mut);font-size:12px;margin-top:5px}
+
+/* מפה */
+.leaflet-top{top:calc(max(10px,env(safe-area-inset-top)) + 54px)}
+.leaflet-bar a,.leaflet-control-layers{background:var(--glass)!important;color:var(--tx)!important;border-color:var(--line)!important}
+.leaflet-control-layers{border-radius:12px!important;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+.leaflet-control-attribution{background:rgba(6,9,20,.6)!important;color:var(--mut)!important}
+.leaflet-control-attribution a{color:var(--mut)!important}
+.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:#0d1424;color:var(--tx);box-shadow:0 8px 30px rgba(0,0,0,.6)}
+.leaflet-popup-content{direction:rtl;text-align:center;font-family:Rubik,sans-serif}
+.pv{font-size:19px;direction:ltr;display:inline-block}
+.txm{position:relative}
+.txm i{position:absolute;inset:3px;border-radius:50%;background:var(--hot);border:2px solid #fff;box-shadow:0 0 14px var(--hot)}
+.txm::before,.txm::after{content:"";position:absolute;inset:0;border-radius:50%;border:2px solid var(--hot);animation:pulse 2.4s ease-out infinite}
+.txm::after{animation-delay:1.2s}
+@keyframes pulse{from{transform:scale(.6);opacity:.9}to{transform:scale(3.2);opacity:0}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(min-width:820px){
+  #sheet{left:auto;right:14px;top:14px;bottom:auto;width:372px;max-height:calc(100% - 28px);border-radius:24px;padding:14px}
+  #grip{display:none}
+  #search{right:auto;left:14px;width:400px}
+  #toast{left:214px}
+}
 </style>
 </head>
 <body>
 <div id="map"></div>
-<div id="panel">
-  <div id="head"><h1>סימולטור כיסוי משדר FM</h1><button id="tog" aria-label="כווץ/הרחב">▾</button></div>
-  <div id="body">
-    <div id="pos">לחץ על המפה כדי למקם את המשדר</div>
+<form id="search" class="glass"><input id="q" placeholder="כתובת או נ״צ  (32.79, 34.98 / ITM / UTM)" enterkeyhint="search" autocomplete="off"><button aria-label="חפש"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#04111a" stroke-width="2.6" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button></form>
+<div id="toast" class="glass"></div>
+
+<section id="sheet" class="glass">
+  <button id="grip" aria-label="כווץ או הרחב את הלוח"></button>
+  <header>
+    <div class="logo"><b>FM</b>·SCOPE</div>
+    <div class="seg" id="mode"><button data-m="tx" class="on">הצבת משדר</button><button data-m="probe">בדיקת נקודה</button></div>
+  </header>
+  <nav class="tabs"><button data-t="set" class="on">הגדרות</button><button data-t="res">תוצאות</button></nav>
+
+  <div id="set" class="tab on">
+    <div id="pos">לחץ על המפה או חפש כתובת / נ״צ כדי למקם את המשדר</div>
     <div class="grid">
-      <label>תדר (MHz)<input id="f" type="number" value="98" min="76" max="108" step="0.1"></label>
-      <label>הספק משדר (W)<input id="p" type="number" value="100" min="0.01" step="any"></label>
-      <label>גובה אנטנה מעל הקרקע (מ')<input id="h" type="number" value="20" min="1" max="500"></label>
-      <label>אנטנה SIRA FM-04<select id="g">
-        <option value="2">דיפול יחיד (2 dBd)</option>
-        <option value="5">2 קומות (5 dBd)</option>
-        <option value="8">4 קומות (8 dBd)</option>
-        <option value="9.8">6 קומות (9.8 dBd)</option>
-        <option value="11">8 קומות (11 dBd)</option>
-        <option value="12.8">12 קומות (12.8 dBd)</option></select></label>
-      <label>כיוון האנטנה (° מהצפון)<input id="az" type="number" value="0" min="0" max="359"></label>
-      <label>רדיוס בדיקה (ק"מ)<input id="r" type="number" value="40" min="2" max="150"></label>
-      <label>סוג מקלט<select id="rx">
-        <option value="34">רדיו רכב / מקלט טוב</option>
-        <option value="48">רדיו נייד / טלפון</option>
-        <option value="54">סטריאו נקי</option></select></label>
+      <label class="fld"><span>תדר (MHz)</span><input id="f" type="number" inputmode="decimal" value="98" min="76" max="108" step="0.1"></label>
+      <label class="fld"><span>הספק משדר (W)</span><input id="p" type="number" inputmode="decimal" value="100" min="0.01" step="any"></label>
+      <label class="fld"><span>גובה אנטנה מעל הקרקע (מ׳)</span><input id="h" type="number" inputmode="decimal" value="20" min="1" max="500"></label>
+      <label class="fld"><span>רדיוס בדיקה (ק״מ)</span><input id="r" type="number" inputmode="decimal" value="40" min="2" max="150"></label>
+      <label class="fld"><span>אנטנה SIRA FM-04</span><select id="g">
+        <option value="2">דיפול יחיד · 2 dBd</option><option value="5">2 קומות · 5 dBd</option><option value="8">4 קומות · 8 dBd</option>
+        <option value="9.8">6 קומות · 9.8 dBd</option><option value="11">8 קומות · 11 dBd</option><option value="12.8">12 קומות · 12.8 dBd</option></select></label>
+      <label class="fld"><span>כיוון האנטנה (° מהצפון)</span><input id="az" type="number" inputmode="numeric" value="0" min="0" max="359"></label>
+      <label class="fld" style="grid-column:1/-1"><span>סוג מקלט (סף קליטה)</span><select id="rx">
+        <option value="34">רדיו רכב / מקלט טוב · 34 dBµV/m</option><option value="48">רדיו נייד / טלפון · 48 dBµV/m</option><option value="54">סטריאו נקי · 54 dBµV/m</option></select></label>
     </div>
-    <label class="chk"><input id="wx" type="checkbox" checked>התחשב במזג האוויר באזור</label>
-    <button id="go" disabled>חשב כיסוי</button>
-    <div id="out"></div>
+    <div class="sws">
+      <label class="sw"><input id="wx" type="checkbox" checked>מזג אוויר</label>
+      <label class="sw"><input id="cl" type="checkbox" checked>מבנים וצמחייה</label>
+    </div>
+    <button id="go" disabled>חשב כיסוי<span id="bar"></span></button>
+    <div id="st"></div>
   </div>
-</div>
+
+  <div id="res" class="tab">
+    <div id="legend" class="lg"></div>
+    <div id="out"><div class="note">עדיין לא בוצע חישוב. אחרי חישוב אפשר לעבור ל״בדיקת נקודה״ וללחוץ על המפה כדי לראות את עוצמת הקליטה המדויקת בכל מקום.</div></div>
+  </div>
+</section>
+
 <script>
 const $=id=>document.getElementById(id),RAD=Math.PI/180,lg=Math.log10;
 const map=L.map('map',{zoomControl:false}).setView([32.8,35.05],10);
-L.control.zoom({position:'topleft'}).addTo(map);
-const osm=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
-const topo=L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',{maxZoom:17,attribution:'© OpenTopoMap © OpenStreetMap'});
-L.control.layers({'מפה':osm,'טופוגרפית':topo},null,{position:'topleft'}).addTo(map);
+const TL=(u,a,o)=>L.tileLayer(u,Object.assign({attribution:a,maxZoom:19},o));
+L.control.layers({
+  'כהה':TL('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png','© OpenStreetMap © CARTO').addTo(map),
+  'רחובות':TL('https://tile.openstreetmap.org/{z}/{x}/{y}.png','© OpenStreetMap'),
+  'טופוגרפית':TL('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png','© OpenTopoMap © OpenStreetMap',{maxZoom:17}),
+  'לוויין':TL('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}','© Esri')
+},null,{position:'topleft'}).addTo(map);
 
-let tx=null,marker=null,overlay=null,ring=null,busy=false;
-$('tog').onclick=()=>{const m=$('panel').classList.toggle('min');$('tog').textContent=m?'▴':'▾'};
-map.on('click',e=>{
-  if(busy)return;
-  tx=e.latlng;
-  if(marker)marker.setLatLng(tx);else marker=L.circleMarker(tx,{radius:8,color:'#fff',weight:2,fillColor:'#ef4444',fillOpacity:1}).addTo(map);
-  clearResult();
-  $('pos').textContent='משדר: '+tx.lat.toFixed(5)+', '+tx.lng.toFixed(5);
+let tx=null,marker=null,layer=null,res=null,mode='tx',busy=false;
+const NAME=['אין קליטה','גבולי','טוב','חזק','מצוין','חסום ע״י הרים / שטח','מוחלש ע״י מבנים / צמחייה'];
+const COL=[null,[34,211,238],[163,230,53],[251,191,36],[244,63,94],[139,92,246],[148,163,184]];
+
+/* ---------- ממשק ---------- */
+function toast(t){const e=$('toast');e.textContent=t;e.style.display=t?'block':'none'}
+function setMode(m){mode=m;document.querySelectorAll('#mode button').forEach(b=>b.classList.toggle('on',b.dataset.m===m))}
+function setTab(t){document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));document.querySelectorAll('.tab').forEach(e=>e.classList.toggle('on',e.id===t));$('sheet').classList.remove('min')}
+$('mode').onclick=e=>{const m=e.target.dataset.m;if(!m)return;if(m==='probe'&&!res)return toast('קודם צריך לחשב כיסוי'),setTimeout(toast,1800,'');setMode(m)};
+document.querySelector('.tabs').onclick=e=>e.target.dataset.t&&setTab(e.target.dataset.t);
+$('grip').onclick=()=>$('sheet').classList.toggle('min');
+function legend(){
+  const t=+$('rx').value,rows=[[4,'≥ '+(t+30)],[3,(t+20)+' – '+(t+30)],[2,(t+10)+' – '+(t+20)],[1,t+' – '+(t+10)],[5,'< '+t],[6,'< '+t]];
+  $('legend').innerHTML='<div class="hd"><span>רמת קליטה</span><span>dBµV/m</span></div>'+rows.map(([c,r])=>'<i'+(c>4?' class="h"':'')+' style="--c:rgb('+COL[c]+')"></i><span>'+NAME[c]+'</span><u>'+r+'</u>').join('');
+}
+$('rx').onchange=legend;legend();
+
+function clearResult(){if(layer){layer.remove();layer=null}res=null;map.closePopup()}
+function setTx(ll){
+  tx=ll;
+  if(marker)marker.setLatLng(ll);else marker=L.marker(ll,{icon:L.divIcon({className:'txm',html:'<i></i>',iconSize:[22,22]}),interactive:false,zIndexOffset:1000}).addTo(map);
+  clearResult();setMode('tx');
+  $('pos').textContent='משדר: '+ll.lat.toFixed(5)+', '+ll.lng.toFixed(5);
   $('go').disabled=false;
-});
-function clearResult(){if(overlay){overlay.remove();overlay=null}if(ring){ring.remove();ring=null}}
+}
+map.on('click',e=>{if(busy)return;mode==='probe'&&res?probe(e.latlng):setTx(e.latlng)});
 
-/* ---------- גובה פני שטח: אריחי Terrarium (AWS Open Data) ---------- */
-const tileData=new Map();
-function loadTile(k){return new Promise(res=>{
+/* ---------- חיפוש: כתובת / קואורדינטות / רשת ישראל (ITM) / UTM ---------- */
+function tmInv(E,N,k0,lat0,lon0,FE,FN){
+  const a=6378137,e2=0.0066943800229,e4=e2*e2,e6=e4*e2,A0=1-e2/4-3*e4/64-5*e6/256;
+  const M0=a*(A0*lat0-(3*e2/8+3*e4/32+45*e6/1024)*Math.sin(2*lat0)+(15*e4/256+45*e6/1024)*Math.sin(4*lat0)-35*e6/3072*Math.sin(6*lat0));
+  const mu=(M0+(N-FN)/k0)/(a*A0),q=Math.sqrt(1-e2),e1=(1-q)/(1+q);
+  const p=mu+(3*e1/2-27*e1**3/32)*Math.sin(2*mu)+(21*e1*e1/16-55*e1**4/32)*Math.sin(4*mu)+151*e1**3/96*Math.sin(6*mu);
+  const ep=e2/(1-e2),s=Math.sin(p),c=Math.cos(p),t=Math.tan(p),C1=ep*c*c,T1=t*t,w=1-e2*s*s,N1=a/Math.sqrt(w),R1=a*(1-e2)/w**1.5,D=(E-FE)/(N1*k0);
+  return[p-N1*t/R1*(D*D/2-(5+3*T1+10*C1-4*C1*C1-9*ep)*D**4/24+(61+90*T1+298*C1+45*T1*T1-252*ep-3*C1*C1)*D**6/720),
+    lon0+(D-(1+2*T1+C1)*D**3/6+(5-2*C1+28*T1-3*C1*C1+8*ep+24*T1*T1)*D**5/120)/c];
+}
+function parseCoord(s){
+  if(/[\u0590-\u05FFa-z]/i.test(s))return null;
+  const n=(s.match(/-?\d+(?:\.\d+)?/g)||[]).map(Number);
+  let zone=36;if(n.length===3&&n[0]>=35&&n[0]<=38)zone=n.shift();
+  if(n.length!==2)return null;
+  const lo=Math.min(n[0],n[1]),hi=Math.max(n[0],n[1]);
+  if(lo>=100000&&lo<=300000&&hi>=350000&&hi<=900000){ // רשת ישראל החדשה
+    let[la,ln]=tmInv(lo,hi,1.0000067,31.7343936111111*RAD,35.2045169444444*RAD,219529.584,626907.39);
+    const sl=Math.sin(la),cl=Math.cos(la),so=Math.sin(ln),co=Math.cos(ln);
+    la+=(48*sl*co-55*sl*so+52*cl)/6371000;ln+=(48*so+55*co)/(6378137*cl);
+    return[la/RAD,ln/RAD];
+  }
+  if(lo>=160000&&lo<=840000&&hi>=3e6&&hi<=4e6){const[la,ln]=tmInv(lo,hi,0.9996,0,(zone*6-183)*RAD,500000,0);return[la/RAD,ln/RAD]}
+  return Math.abs(n[0])<=90&&Math.abs(n[1])<=180?n:null;
+}
+$('search').onsubmit=async e=>{
+  e.preventDefault();const s=$('q').value.trim();if(!s||busy)return;
+  let p=parseCoord(s);
+  if(!p){toast('מחפש…');try{const j=await(await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&accept-language=he&q='+encodeURIComponent(s))).json();if(j[0])p=[+j[0].lat,+j[0].lon]}catch(_){}}
+  if(!p){toast('לא נמצא מיקום');return setTimeout(toast,2200,'')}
+  toast('');$('q').blur();setTx(L.latLng(p[0],p[1]));map.setView(p,Math.max(map.getZoom(),12));
+};
+
+/* ---------- נתוני שטח: גובה (Terrarium) + שימושי קרקע (אריחי OSM) ---------- */
+const elevT=new Map(),osmT=new Map();
+function loadImg(url){return new Promise(r=>{
   const im=new Image();im.crossOrigin='anonymous';
-  im.onload=()=>{try{const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(im,0,0);res(g.getImageData(0,0,256,256).data)}catch(e){res(null)}};
-  im.onerror=()=>res(null);
-  im.src='https://s3.amazonaws.com/elevation-tiles-prod/terrarium/'+k+'.png';
+  im.onload=()=>{try{const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(im,0,0,256,256);r(g.getImageData(0,0,256,256).data)}catch(e){r(null)}};
+  im.onerror=()=>r(null);im.src=url;
 })}
 function px(lat,lng,z){const n=256*2**z,s=Math.sin(lat*RAD);return[(lng+180)/360*n,(0.5-Math.log((1+s)/(1-s))/(4*Math.PI))*n]}
 function elev(lat,lng,z){
-  const[X,Y]=px(lat,lng,z),d=tileData.get(z+'/'+(X>>8)+'/'+(Y>>8));
-  if(!d)return 0;
+  const[X,Y]=px(lat,lng,z),d=elevT.get(z+'/'+(X>>8)+'/'+(Y>>8));if(!d)return 0;
   const i=(((Y&255)<<8)|(X&255))<<2,h=d[i]*256+d[i+1]+d[i+2]/256-32768;
-  // עומק ים נחשב 0, פרט לבקע הירדן / ים המלח שנמצאים מתחת לפני הים
-  return h<0&&!(lng>35.3&&lng<35.75&&lat>30.8&&lat<33.1)?0:h;
+  return h<0&&!(lng>35.3&&lng<35.75&&lat>30.8&&lat<33.1)?0:h; // עומק ים = 0, פרט לבקע הירדן
+}
+const OX=[0,-2,2,0,0],OY=[0,0,0,-2,2];
+function clutter(lat,lng,z){ // 1=שטח בנוי, 2=יער/מטע – לפי צבעי המפה של OSM
+  const[X,Y]=px(lat,lng,z),d=osmT.get(z+'/'+(X>>8)+'/'+(Y>>8));if(!d)return 0;
+  const x=X&255,y=Y&255;let b=0,f=0;
+  for(let s=0;s<5;s++){
+    const xx=Math.min(255,Math.max(0,x+OX[s])),yy=Math.min(255,Math.max(0,y+OY[s])),i=((yy<<8)|xx)<<2,r=d[i],g=d[i+1],bl=d[i+2],mx=Math.max(r,g,bl);
+    if(mx-Math.min(r,g,bl)<7&&mx>198&&mx<234)b++;        // אפור: מגורים
+    else if(g>205&&r-g>8&&r-g<50&&bl>g-10)b++;           // ורדרד: מסחר / תעשייה
+    else if(g>r+25&&g>bl+25&&r<200)f++;                  // ירוק כהה: יער / מטע
+  }
+  return b>=3?1:f>=3?2:0;
 }
 function pickZoom(lat,R){for(let z=12;z>5;z--){const t=40075*Math.cos(lat*RAD)/2**z;if((2*R/t+1)**2<=36)return z}return 5}
-async function loadArea(lat,lng,R,z){
-  if(tileData.size>120)tileData.clear();
-  const dLat=R/110.57,dLng=R/(111.32*Math.cos(lat*RAD));
-  const[x0,y0]=px(lat+dLat,lng-dLng,z),[x1,y1]=px(lat-dLat,lng+dLng,z),jobs=[];
-  let bad=0,all=0;
+async function loadArea(lat,lng,R,z,withCl){
+  if(elevT.size>120){elevT.clear();osmT.clear()}
+  const dLat=R/110.57,dLng=R/(111.32*Math.cos(lat*RAD)),[x0,y0]=px(lat+dLat,lng-dLng,z),[x1,y1]=px(lat-dLat,lng+dLng,z),jobs=[],keys=[];
   for(let x=x0>>8;x<=(x1>>8);x++)for(let y=y0>>8;y<=(y1>>8);y++){
-    const k=z+'/'+x+'/'+y;all++;
-    if(tileData.has(k)){if(!tileData.get(k))bad++;continue}
-    jobs.push(loadTile(k).then(d=>{tileData.set(k,d);if(!d)bad++}));
+    const k=z+'/'+x+'/'+y;keys.push(k);
+    if(!elevT.has(k))jobs.push(loadImg('https://s3.amazonaws.com/elevation-tiles-prod/terrarium/'+k+'.png').then(d=>d&&elevT.set(k,d)));
+    if(withCl&&!osmT.has(k))jobs.push(loadImg('https://tile.openstreetmap.org/'+k+'.png').then(d=>d&&osmT.set(k,d)));
   }
   await Promise.all(jobs);
-  if(bad===all)throw new Error('לא ניתן לטעון נתוני גובה (בדוק חיבור אינטרנט)');
+  if(!keys.some(k=>elevT.has(k)))throw new Error('לא ניתן לטעון נתוני גובה (בדוק חיבור אינטרנט)');
+  return withCl&&keys.some(k=>osmT.has(k));
 }
 
 /* ---------- מזג אוויר: Open-Meteo, משדר + 4 נקודות באזור ---------- */
@@ -125,10 +257,9 @@ async function weather(lat,lng,R){
     lv.map(l=>`temperature_${l}hPa,relative_humidity_${l}hPa,geopotential_height_${l}hPa`)+'&forecast_days=1&timezone=auto';
   const r=await fetch(u);if(!r.ok)throw new Error('weather');
   let j=await r.json();if(!Array.isArray(j))j=[j];
-  const grads=[];let rain=0;
+  const grads=[];
   for(const o of j){
-    const c=o.current,h=o.hourly;rain=Math.max(rain,c.precipitation||0);
-    const i=Math.max(0,h.time.findIndex(t=>t.slice(0,13)===c.time.slice(0,13)));
+    const c=o.current,h=o.hourly,i=Math.max(0,h.time.findIndex(t=>t.slice(0,13)===c.time.slice(0,13)));
     const Ns=Nref(c.temperature_2m,c.relative_humidity_2m,c.surface_pressure);
     for(const l of lv){
       const z=h['geopotential_height_'+l+'hPa'][i],T=h['temperature_'+l+'hPa'][i],RH=h['relative_humidity_'+l+'hPa'][i];
@@ -136,107 +267,128 @@ async function weather(lat,lng,R){
       grads.push((Nref(T,RH,l)-Ns)/((z-o.elevation)/1000));break;
     }
   }
-  let k=4/3,g=null;
-  if(grads.length){g=grads.reduce((s,v)=>s+v,0)/grads.length;k=g<=-125?5:Math.min(5,Math.max(0.7,157/(157+g)))}
-  return{k,g,rain,cur:j[0].current};
+  let k=4/3;
+  if(grads.length){const g=grads.reduce((s,v)=>s+v,0)/grads.length;k=g<=-125?5:Math.min(5,Math.max(0.7,157/(157+g)))}
+  return{k,cur:j[0].current};
 }
 
-/* ---------- התפשטות: מרחב חופשי / אדמה מישורית + עקיפה (ITU-R P.526, 3 להבים) ---------- */
-let _nu,_i,ds,lam,Re2;
-function nuMax(hp,a,b,ha,hb){
-  _nu=-9;_i=-1;const D=(b-a)*ds;
+/* ---------- התפשטות ----------
+   הפסד בסיס: מרחב חופשי / אדמה מישורית. מעליו: עקיפה (ITU-R P.526, עד 3 להבים) מעל שטח + גגות + קימור כדור הארץ,
+   בניכוי מה שקרקע שטוחה הייתה נותנת באותה נקודה (כדי לא לספור פעמיים את השפעת הקרקע). */
+let _J,_i,ds,lam,kb;
+const J=v=>v>-0.78?6.9+20*lg(Math.sqrt((v-0.1)**2+1)+v-0.1):0;
+function edge(ob,a,b,ha,hb,ga,gb){
+  _J=0;_i=-1;const n=b-a,D=n*ds;
   for(let i=a+1;i<b;i++){
-    const d1=(i-a)*ds,d2=(b-i)*ds;
-    const nu=(hp[i]+d1*d2*1000/Re2-(ha+(hb-ha)*d1/D))*Math.sqrt(2*D/(lam*d1*d2*1000));
-    if(nu>_nu){_nu=nu;_i=i}
+    const t=(i-a)/n,d1=t*D,d2=D-d1,los=ha+(hb-ha)*t,fz=Math.sqrt(2*D/(lam*d1*d2*1000)),nu=(ob[i]+d1*d2*kb-los)*fz;
+    if(nu<=-0.78)continue;
+    const je=J(nu)-J((ga+(gb-ga)*t-los)*fz);
+    if(je>_J){_J=je;_i=i}
   }
 }
-const J=v=>v>-0.78?6.9+20*lg(Math.sqrt((v-0.1)**2+1)+v-0.1):0;
-function diffLoss(hp,j,hT,hR){
-  nuMax(hp,0,j,hT,hR);if(_i<0||_nu<=-0.78)return 0;
-  const m=_i,Jp=J(_nu),hm=hp[m];let s=10+0.04*j*ds;
-  nuMax(hp,0,m,hT,hm);if(_i>=0)s+=J(_nu);
-  nuMax(hp,m,j,hm,hR);if(_i>=0)s+=J(_nu);
+function diffLoss(ob,hp,j,hT,hR){
+  edge(ob,0,j,hT,hR,hp[0],hp[j]);if(_i<0)return 0;
+  const m=_i,Jp=_J,hm=ob[m];let s=10+0.04*j*ds;
+  edge(ob,0,m,hT,hm,hp[0],hm);s+=_J;
+  edge(ob,m,j,hm,hR,hm,hp[j]);s+=_J;
   return Jp+(1-Math.exp(-Jp/6))*s;
 }
+const CH=[0,12,10],CLOSS=[0,8,5]; // גובה גגות / צמרות (מ׳) והפסד גג→רחוב (dB)
+const patt=(az,az0)=>3*(1-Math.cos(az-az0))/(1-Math.cos(105*RAD)); // FM-04: ‎-3dB ב-±105°
+const tick=()=>new Promise(r=>setTimeout(r,0));
 
-const COL=[null,[249,115,22,170],[250,204,21,170],[34,197,94,170],[190,24,93,150]];
 async function run(){
   if(!tx||busy)return;
-  busy=true;$('go').disabled=true;$('go').textContent='מחשב…';$('out').textContent='טוען נתוני שטח…';
+  busy=true;$('go').disabled=true;const st=t=>$('st').textContent=t,prog=v=>$('bar').style.width=v*100+'%';
   try{
     const lat=tx.lat,lng=tx.lng,cosl=Math.cos(lat*RAD);
-    const f=Math.min(108,Math.max(76,+$('f').value||98)),Pw=Math.max(0.001,+$('p').value||1),Gd=+$('g').value,G=Gd+2.15,az0=(+$('az').value||0)*RAD;
-    const ht=Math.max(1,+$('h').value||10),R=Math.min(150,Math.max(2,+$('r').value||40)),thr=+$('rx').value,hrx=1.5;
-    const z=pickZoom(lat,R);
-    await loadArea(lat,lng,R,z);
+    const f=Math.min(108,Math.max(76,+$('f').value||98)),Pw=Math.max(0.001,+$('p').value||1),Gd=+$('g').value,az0=(+$('az').value||0)*RAD;
+    const ht=Math.max(1,+$('h').value||10),R=Math.min(150,Math.max(2,+$('r').value||40)),thr=+$('rx').value,hrx=1.5,wantCl=$('cl').checked;
+    st('טוען נתוני שטח ומבנים…');prog(.05);
+    const z=pickZoom(lat,R),useCl=await loadArea(lat,lng,R,z,wantCl);
     let k=4/3,wx=null,wxErr=false;
-    if($('wx').checked){$('out').textContent='בודק מזג אוויר…';try{wx=await weather(lat,lng,R);k=wx.k}catch(e){wxErr=true}}
-    $('out').textContent='מחשב כיסוי…';await new Promise(r=>setTimeout(r,30));
+    if($('wx').checked){st('בודק מזג אוויר…');prog(.12);try{wx=await weather(lat,lng,R);k=wx.k}catch(e){wxErr=true}}
+    st('מחשב כיסוי…');
 
-    const NA=360,NS=160;ds=R/NS;lam=299.792/f;Re2=2*k*6371;
-    const C=new Uint8Array(NA*NS),hp=new Float32Array(NS+1);
-    const h0=elev(lat,lng,z),hT=h0+ht,cst=10*lg(Pw*1000)+G+20*lg(f)+77.2,fs0=32.45+20*lg(f);
-    let aCov=0,aBlk=0,maxD=0;const cellA=2*Math.PI/NA*ds*ds;
+    const NA=360,NS=160;ds=R/NS;lam=299.792/f;kb=1000/(2*k*6371);
+    const C=new Uint8Array(NA*NS),EV=new Float32Array(NA*NS),hp=new Float32Array(NS+1),ob=new Float32Array(NS+1),cc=new Uint8Array(NS+1);
+    const h0=elev(lat,lng,z),hT=h0+ht,cst=10*lg(Pw*1000)+Gd+2.15+20*lg(f)+77.2,fs0=32.45+20*lg(f);
+    let aCov=0,aTer=0,aBld=0,maxD=0;const cellA=2*Math.PI/NA*ds*ds;
     for(let a=0;a<NA;a++){
-      const az=a*2*Math.PI/NA,sa=Math.sin(az),ca=Math.cos(az);
-      // דיאגרמת קרינה אופקית של FM-04: ‎-3dB ב-±105° מהכיוון המועדף (לפי דף הנתונים)
-      const cstA=cst-3*(1-Math.cos(az-az0))/(1-Math.cos(105*RAD));
-      hp[0]=h0;for(let i=1;i<=NS;i++){const d=i*ds;hp[i]=elev(lat+d*ca/110.57,lng+d*sa/(111.32*cosl),z)}
+      if(a%24===0){prog(.15+.8*a/NA);await tick()}
+      const az=a*2*Math.PI/NA,sa=Math.sin(az),ca=Math.cos(az),cstA=cst-patt(az,az0);
+      hp[0]=ob[0]=h0;
+      for(let i=1;i<=NS;i++){
+        const d=i*ds,la=lat+d*ca/110.57,lo=lng+d*sa/(111.32*cosl);
+        hp[i]=elev(la,lo,z);cc[i]=useCl?clutter(la,lo,z):0;ob[i]=hp[i]+CH[cc[i]];
+      }
       let sum=0;
       for(let j=1;j<=NS;j++){
         sum+=hp[j];
-        const d=j*ds,heff=Math.max(ht,hT-sum/j);
+        const d=j*ds,heff=Math.max(ht,hT-sum/j),c=cc[j],ix=a*NS+j-1;
         const E0=cstA-Math.max(fs0+20*lg(d),120+40*lg(d)-20*lg(heff)-20*lg(hrx));
-        if(E0<thr)continue;
-        const E=E0-diffLoss(hp,j,hT,hp[j]+hrx),ar=cellA*(j-0.5);
-        let c;
-        if(E>=thr){c=E>=thr+20?3:E>=thr+10?2:1;aCov+=ar;if(d>maxD)maxD=d}else{c=4;aBlk+=ar}
-        C[a*NS+j-1]=c;
+        const E=E0-diffLoss(ob,hp,j,hT,ob[j]+hrx)-CLOSS[c],ar=cellA*(j-0.5);
+        EV[ix]=E;
+        if(E>=thr){C[ix]=E>=thr+30?4:E>=thr+20?3:E>=thr+10?2:1;aCov+=ar;if(d>maxD)maxD=d}
+        else if(E0>=thr){
+          if(useCl&&E0-diffLoss(hp,hp,j,hT,hp[j]+hrx)>=thr){C[ix]=6;aBld+=ar}else{C[ix]=5;aTer+=ar}
+        }
       }
     }
+    prog(.97);await tick();
 
-    // ציור שכבת הכיסוי
-    const S=600,cv=document.createElement('canvas');cv.width=cv.height=S;
-    const ctx=cv.getContext('2d'),im=ctx.createImageData(S,S),px8=im.data;
-    const dLat=R/110.57,dLng=R/(111.32*cosl),my=l=>Math.log(Math.tan(Math.PI/4+l*RAD/2));
-    const mN=my(lat+dLat),mS=my(lat-dLat);
+    // שכבת הכיסוי
+    const S=640,cv=document.createElement('canvas');cv.width=cv.height=S;
+    const ctx=cv.getContext('2d'),im=ctx.createImageData(S,S),p8=im.data;
+    const dLat=R/110.57,dLng=R/(111.32*cosl),my=l=>Math.log(Math.tan(Math.PI/4+l*RAD/2)),mN=my(lat+dLat),mS=my(lat-dLat);
     for(let y=0;y<S;y++){
       const la=(2*Math.atan(Math.exp(mN+(mS-mN)*(y+0.5)/S))-Math.PI/2)/RAD,dy=(la-lat)*110.57;
       for(let x=0;x<S;x++){
         const dx=((x+0.5)/S*2-1)*R,d=Math.hypot(dx,dy);if(d>R)continue;
-        const j=Math.min(NS,Math.max(1,Math.round(d/ds)));
-        const a=((Math.round(Math.atan2(dx,dy)*NA/(2*Math.PI))%NA)+NA)%NA,c=COL[C[a*NS+j-1]];
-        if(c){const o=(y*S+x)*4;px8[o]=c[0];px8[o+1]=c[1];px8[o+2]=c[2];px8[o+3]=c[3]}
+        const j=Math.min(NS,Math.max(1,Math.round(d/ds))),a=((Math.round(Math.atan2(dx,dy)*NA/(2*Math.PI))%NA)+NA)%NA,c=C[a*NS+j-1];
+        if(!c)continue;
+        const o=(y*S+x)*4,q=COL[c];p8[o]=q[0];p8[o+1]=q[1];p8[o+2]=q[2];
+        p8[o+3]=c>4?((x+y)%7<3?150:35):165; // חסום = פסים אלכסוניים
       }
     }
     ctx.putImageData(im,0,0);
     clearResult();
-    const bounds=[[lat-dLat,lng-dLng],[lat+dLat,lng+dLng]];
-    overlay=L.imageOverlay(cv.toDataURL(),bounds,{opacity:0.75,interactive:false}).addTo(map);
-    const al=R*0.2;
-    ring=L.layerGroup([L.circle(tx,{radius:R*1000,color:'#94a3b8',weight:1,dashArray:'6 6',fill:false,interactive:false}),
-      L.polyline([tx,[lat+al*Math.cos(az0)/110.57,lng+al*Math.sin(az0)/(111.32*cosl)]],{color:'#ef4444',weight:3,interactive:false})]).addTo(map);
-    marker.bringToFront();map.fitBounds(bounds);
+    const bounds=[[lat-dLat,lng-dLng],[lat+dLat,lng+dLng]],lobe=[];
+    for(let t=0;t<360;t+=5){const r=R*0.16*10**(-patt(t*RAD,az0)/20);lobe.push([lat+r*Math.cos(t*RAD)/110.57,lng+r*Math.sin(t*RAD)/(111.32*cosl)])}
+    layer=L.layerGroup([
+      L.imageOverlay(cv.toDataURL(),bounds,{opacity:.85,interactive:false}),
+      L.circle(tx,{radius:R*1000,color:'#8b95ab',weight:1,dashArray:'5 7',fill:false,interactive:false}),
+      L.polygon(lobe,{color:'#f43f5e',weight:1.5,fillOpacity:.12,interactive:false})
+    ]).addTo(map);
+    res={lat,lng,cosl,R,NA,NS,ds,E:EV,C};
+    map.fitBounds(bounds);
 
-    const tot=Math.PI*R*R,pc=v=>(v/tot*100).toFixed(0)+'%';
-    let h='<div class="lg"><span><i style="background:#22c55e"></i>קליטה חזקה</span><span><i style="background:#facc15"></i>טובה</span><span><i style="background:#f97316"></i>גבולית</span><span><i style="background:#be185d"></i>חסום ע"י השטח</span></div>'+
-      'שטח מכוסה: <b>'+aCov.toFixed(0)+' קמ"ר</b> ('+pc(aCov)+' מהעיגול)<br>'+
-      'חסום ע"י הרים/שטח: <b>'+aBlk.toFixed(0)+' קמ"ר</b> ('+pc(aBlk)+')<br>'+
-      'ERP בכיוון הראשי: <b>'+(Pw*10**(Gd/10)).toFixed(0)+' W</b>'+(Pw>750?' <span class="err">(מעל 750W נדרש מחבר 7/16 או EIA)</span>':'')+'<br>'+
-      'טווח קליטה מרבי: <b>'+maxD.toFixed(1)+' ק"מ</b> · גובה האתר: <b>'+h0.toFixed(0)+' מ\'</b><br>';
+    const tot=Math.PI*R*R,pc=v=>(v/tot*100).toFixed(0)+'%',card=(t,v,u)=>'<div class="card"><small>'+t+'</small><b>'+v+'</b> <em>'+u+'</em></div>';
+    let h='<div class="cards">'+card('שטח מכוסה',aCov.toFixed(0),'קמ״ר · '+pc(aCov))+card('טווח קליטה מרבי',maxD.toFixed(1),'ק״מ')+
+      card('חסום ע״י הרים / שטח',aTer.toFixed(0),'קמ״ר · '+pc(aTer))+card('מוחלש ע״י מבנים / צמחייה',aBld.toFixed(0),'קמ״ר · '+pc(aBld))+
+      card('ERP בכיוון הראשי',(Pw*10**(Gd/10)).toFixed(0),'W')+card('גובה האתר',h0.toFixed(0),'מ׳ מעל פני הים')+'</div>';
+    if(Pw>750)h+='<div class="note err">מעל 750W האנטנה דורשת מחבר 7/16 או EIA.</div>';
     if(wx){
-      const c=wx.cur,st=wx.k<1.2?'תת-שבירה – טווח מקוצר':wx.k<1.5?'תנאים רגילים':wx.k<2.5?'על-שבירה – טווח מוארך':'תעלה אטמוספרית (Ducting) – טווח חריג';
-      h+='<hr style="border-color:#334155">מזג אוויר במשדר: <b>'+wdesc(c.weather_code)+'</b>, '+c.temperature_2m+'°C, לחות '+c.relative_humidity_2m+'%, לחץ '+Math.round(c.surface_pressure)+' hPa, רוח '+c.wind_speed_10m+' קמ"ש, גשם '+(c.precipitation||0)+' מ"מ<br>'+
-        'מקדם שבירה אזורי: <b>k='+wx.k.toFixed(2)+'</b> ('+st+')'+
-        '<div class="note">ב-FM גשם כמעט לא מחליש את האות; מה שמשנה את הכיסוי הוא שבירת הגלים באטמוספרה (טמפרטורה, לחות ולחץ לפי גובה), שמחושבת מ-5 נקודות באזור.</div>';
+      const c=wx.cur,s=wx.k<1.2?'תת-שבירה · טווח מקוצר':wx.k<1.5?'תנאים רגילים':wx.k<2.5?'על-שבירה · טווח מוארך':'תעלה אטמוספרית (Ducting) · טווח חריג';
+      h+='<div class="wx"><b>'+wdesc(c.weather_code)+' · '+c.temperature_2m+'°C</b><br>לחות '+c.relative_humidity_2m+'% · לחץ '+Math.round(c.surface_pressure)+' hPa · רוח '+c.wind_speed_10m+' קמ״ש · גשם '+(c.precipitation||0)+' מ״מ<br>מקדם שבירה אזורי <b>k = '+wx.k.toFixed(2)+'</b> · '+s+
+        '<div class="note">ב-FM גשם כמעט לא מחליש את האות; מה שמשנה את הכיסוי הוא שבירת הגלים באטמוספרה, שמחושבת מ-5 נקודות באזור.</div></div>';
     }else h+='<div class="note'+(wxErr?' err':'')+'">'+(wxErr?'בדיקת מזג האוויר נכשלה – חושב באטמוספרה תקנית (k=1.33).':'מזג אוויר כבוי – אטמוספרה תקנית (k=1.33).')+'</div>';
-    h+='<div class="note">מודל מקורב (מקלט בגובה 1.5 מ\', ללא מבנים וצמחייה). לא מחליף מדידה בשטח.</div>';
-    $('out').innerHTML=h;
-  }catch(e){$('out').innerHTML='<span class="err">שגיאה: '+(e.message||e)+'</span>'}
-  busy=false;$('go').disabled=false;$('go').textContent='חשב כיסוי';
+    if(wantCl&&!useCl)h+='<div class="note err">נתוני המבנים לא נטענו – חושב לפי פני השטח בלבד.</div>';
+    h+='<div class="note">'+(useCl?'מבנים וצמחייה: אזורים בנויים ויערות מזוהים ממפת OpenStreetMap ומחושבים כגובה גגות ממוצע (12 מ׳) והפסד גג-לרחוב – לא גובה מדויק של כל בניין. ':'')+'מקלט בגובה 1.5 מ׳. מודל מקורב, לא מחליף מדידה בשטח.</div>';
+    $('out').innerHTML=h;legend();setTab('res');setMode('probe');st('');
+  }catch(e){st('');$('st').innerHTML='<span class="err">שגיאה: '+(e.message||e)+'</span>'}
+  prog(0);busy=false;$('go').disabled=false;
 }
 $('go').onclick=run;
+
+function probe(ll){
+  const r=res,dx=(ll.lng-r.lng)*111.32*r.cosl,dy=(ll.lat-r.lat)*110.57,d=Math.hypot(dx,dy);let h='מחוץ לרדיוס הבדיקה';
+  if(d<=r.R){
+    const j=Math.min(r.NS,Math.max(1,Math.round(d/r.ds))),az=(Math.atan2(dx,dy)/RAD+360)%360,i=(Math.round(az*r.NA/360)%r.NA)*r.NS+j-1;
+    h='<b class="pv">'+r.E[i].toFixed(1)+' dBµV/m</b><br>'+NAME[r.C[i]]+'<br><small>מרחק '+d.toFixed(1)+' ק״מ · אזימוט '+az.toFixed(0)+'°</small>';
+  }
+  L.popup().setLatLng(ll).setContent(h).openOn(map);
+}
 </script>
 </body>
 </html>
