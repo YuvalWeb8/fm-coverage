@@ -37,7 +37,7 @@ header{display:flex;align-items:center;justify-content:space-between;gap:10px;ma
 .tabs button{border:0;background:none;padding:6px 2px 9px;color:var(--mut);font-weight:500;border-bottom:2px solid transparent;margin-bottom:-1px;cursor:pointer}
 .tabs button.on{color:#fff;border-color:var(--a1)}
 .tab{display:none;overflow:auto;min-height:0}
-.tab.on{display:block}
+.tab.on{display:block;flex:1}
 #sheet.min .tabs,#sheet.min .tab{display:none}
 #pos{font-size:13px;color:var(--a1);margin-bottom:9px;direction:rtl}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
@@ -46,7 +46,7 @@ header{display:flex;align-items:center;justify-content:space-between;gap:10px;ma
 .fld span{display:block;font-size:11px;color:var(--mut)}
 .fld input,.fld select{width:100%;background:none;border:0;outline:0;font-size:16px;font-weight:500;padding:2px 0;font-variant-numeric:tabular-nums}
 .fld select option{background:#0d1424}
-.sws{display:flex;flex-wrap:wrap;gap:8px 18px;margin:12px 2px}
+.sws{display:flex;flex-wrap:wrap;gap:8px 18px;margin:12px 2px 4px}
 .sw{display:flex;align-items:center;gap:8px;cursor:pointer}
 .sw input{appearance:none;-webkit-appearance:none;width:38px;height:22px;border-radius:99px;background:#2b3349;position:relative;transition:.2s;cursor:pointer;flex:none}
 .sw input::after{content:"";position:absolute;top:3px;right:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:.2s}
@@ -73,6 +73,8 @@ header{display:flex;align-items:center;justify-content:space-between;gap:10px;ma
 .note{color:var(--mut);font-size:12px;margin-top:5px}
 
 /* מפה */
+.dk{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.55)}
+#foot{flex:none;padding-top:10px}
 .leaflet-top{top:calc(max(10px,env(safe-area-inset-top)) + 54px)}
 .leaflet-bar a,.leaflet-control-layers{background:var(--glass)!important;color:var(--tx)!important;border-color:var(--line)!important}
 .leaflet-control-layers{border-radius:12px!important;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
@@ -126,13 +128,15 @@ header{display:flex;align-items:center;justify-content:space-between;gap:10px;ma
       <label class="sw"><input id="wx" type="checkbox" checked>מזג אוויר</label>
       <label class="sw"><input id="cl" type="checkbox" checked>מבנים וצמחייה</label>
     </div>
-    <button id="go" disabled>חשב כיסוי<span id="bar"></span></button>
-    <div id="st"></div>
   </div>
 
   <div id="res" class="tab">
     <div id="legend" class="lg"></div>
     <div id="out"><div class="note">עדיין לא בוצע חישוב. אחרי חישוב אפשר לעבור ל״בדיקת נקודה״ וללחוץ על המפה כדי לראות את עוצמת הקליטה המדויקת בכל מקום.</div></div>
+  </div>
+  <div id="foot">
+    <button id="go" disabled>חשב כיסוי<span id="bar"></span></button>
+    <div id="st"></div>
   </div>
 </section>
 
@@ -141,7 +145,7 @@ const $=id=>document.getElementById(id),RAD=Math.PI/180,lg=Math.log10;
 const map=L.map('map',{zoomControl:false}).setView([32.8,35.05],10);
 const TL=(u,a,o)=>L.tileLayer(u,Object.assign({attribution:a,maxZoom:19},o));
 L.control.layers({
-  'כהה':TL('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png','© OpenStreetMap © CARTO').addTo(map),
+  'כהה':TL('https://tile.openstreetmap.org/{z}/{x}/{y}.png','© OpenStreetMap',{className:'dk'}).addTo(map),
   'רחובות':TL('https://tile.openstreetmap.org/{z}/{x}/{y}.png','© OpenStreetMap'),
   'טופוגרפית':TL('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png','© OpenTopoMap © OpenStreetMap',{maxZoom:17}),
   'לוויין':TL('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}','© Esri')
