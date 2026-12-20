@@ -246,6 +246,42 @@ async function loadArea(lat,lng,R,z,withCl){
   return withCl&&keys.some(k=>osmT.has(k));
 }
 
+/* ---------- מבנים גבוהים (18 מ׳ ומעלה): GIS עיריית תל אביב-יפו + OpenStreetMap לשאר הערים ---------- */
+const TA={w:34.73,s:32.02,e:34.87,n:32.15,url:'https://gisn.tel-aviv.gov.il/arcgis/rest/services/IView2/MapServer/513/query'};
+let jpN=0;
+function jsonp(url,ms){return new Promise((ok,no)=>{
+  const cb='_jp'+(jpN++),s=document.createElement('script'),t=setTimeout(()=>{window[cb]=()=>{};s.remove();no(new Error('timeout'))},ms);
+  window[cb]=d=>{clearTimeout(t);delete window[cb];s.remove();ok(d)};
+  s.onerror=()=>{clearTimeout(t);s.remove();no(new Error('load'))};
+  s.src=url+'&callback='+cb;document.head.appendChild(s);
+})}
+async function taBuildings(b){ // שכבת "מבנים" של העירייה, שדה גובה מבנה (gova_simplex_2019)
+  const w=Math.max(b.w,TA.w),s=Math.max(b.s,TA.s),e=Math.min(b.e,TA.e),n=Math.min(b.n,TA.n),out=[];
+  if(w>=e||s>=n)return undefined;
+  for(let off=0;off<24000;off+=2000){
+    const d=await jsonp(TA.url+'?f=json&where=gova_simplex_2019%3E%3D18&outFields=gova_simplex_2019&returnGeometry=true&outSR=4326&maxAllowableOffset=0.0003&geometryPrecision=5&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects&geometry='+[w,s,e,n]+'&orderByFields=oid_mivne&resultRecordCount=2000&resultOffset='+off,15000);
+    if(!d.features)throw new Error('ta');
+    for(const f of d.features){const g=f.geometry,p=g&&g.rings&&g.rings[0]&&g.rings[0][0],h=f.attributes.gova_simplex_2019;if(p&&h>=18&&h<500)out.push([p[1],p[0],h])}
+    if(!d.exceededTransferLimit)break;
+  }
+  return out;
+}
+async function osmBuildings(b){
+  const bb=[b.s,b.w,b.n,b.e].map(v=>v.toFixed(4)).join();
+  const q='[out:json][timeout:40];(way["building"]["building:levels"](if:number(t["building:levels"])>=6)('+bb+');way["building"]["height"](if:number(t["height"])>=18)('+bb+'););out tags center;';
+  const r=await fetch('https://overpass-api.de/api/interpreter',{method:'POST',body:'data='+encodeURIComponent(q),signal:AbortSignal.timeout?AbortSignal.timeout(45000):undefined});
+  if(!r.ok)throw new Error('osm');
+  const out=[];
+  for(const e of (await r.json()).elements){const t=e.tags||{},h=parseFloat(t.height)||parseFloat(t['building:levels'])*3.2;if(e.center&&h>=18&&h<500)out.push([e.center.lat,e.center.lon,h])}
+  return out;
+}
+async function loadBuildings(b,R){
+  const[ta,osm]=await Promise.all([taBuildings(b).catch(()=>null),R<=60?osmBuildings(b).catch(()=>null):undefined]);
+  let list=ta||[];
+  if(osm)list=list.concat(ta?osm.filter(p=>!(p[0]>TA.s&&p[0]<TA.n&&p[1]>TA.w&&p[1]<TA.e)):osm);
+  return{list,ta,osm};
+}
+
 /* ---------- מזג אוויר: Open-Meteo, משדר + 4 נקודות באזור ---------- */
 const Nref=(T,RH,P)=>{const e=RH/100*6.112*Math.exp(17.62*T/(243.12+T)),K=T+273.15;return 77.6/K*(P+4810*e/K)};
 const wdesc=c=>c===0?'בהיר':c<4?'מעונן חלקית':c<50?'ערפל':c<70?'גשם':c<80?'שלג':c<95?'ממטרים':'סופת רעמים';
@@ -305,7 +341,8 @@ async function run(){
     const f=Math.min(108,Math.max(76,+$('f').value||98)),Pw=Math.max(0.001,+$('p').value||1),Gd=+$('g').value,az0=(+$('az').value||0)*RAD;
     const ht=Math.max(1,+$('h').value||10),R=Math.min(150,Math.max(2,+$('r').value||40)),thr=+$('rx').value,hrx=1.5,wantCl=$('cl').checked;
     st('טוען נתוני שטח ומבנים…');prog(.05);
-    const z=pickZoom(lat,R),useCl=await loadArea(lat,lng,R,z,wantCl);
+    const bLat=R/110.57,bLng=R/(111.32*cosl),bldP=wantCl?loadBuildings({w:lng-bLng,s:lat-bLat,e:lng+bLng,n:lat+bLat},R):null;
+    const z=pickZoom(lat,R),useCl=await loadArea(lat,lng,R,z,wantCl),bld=await bldP,useB=!!(bld&&bld.list.length);
     let k=4/3,wx=null,wxErr=false;
     if($('wx').checked){st('בודק מזג אוויר…');prog(.12);try{wx=await weather(lat,lng,R);k=wx.k}catch(e){wxErr=true}}
     st('מחשב כיסוי…');
@@ -314,13 +351,22 @@ async function run(){
     const C=new Uint8Array(NA*NS),EV=new Float32Array(NA*NS),hp=new Float32Array(NS+1),ob=new Float32Array(NS+1),cc=new Uint8Array(NS+1);
     const h0=elev(lat,lng,z),hT=h0+ht,cst=10*lg(Pw*1000)+Gd+2.15+20*lg(f)+77.2,fs0=32.45+20*lg(f);
     let aCov=0,aTer=0,aBld=0,maxD=0;const cellA=2*Math.PI/NA*ds*ds;
+    // שיוך המבנים הגבוהים לתאי החישוב: מספר וסכום גבהים בכל תא
+    const bn=new Uint16Array(NA*NS),bh=new Float32Array(NA*NS);
+    if(useB)for(const p of bld.list){
+      const dx=(p[1]-lng)*111.32*cosl,dy=(p[0]-lat)*110.57,j=Math.round(Math.hypot(dx,dy)/ds);if(j<1||j>NS)continue;
+      const ix=(((Math.round(Math.atan2(dx,dy)*NA/(2*Math.PI))%NA)+NA)%NA)*NS+j-1;bn[ix]++;bh[ix]+=p[2];
+    }
     for(let a=0;a<NA;a++){
       if(a%24===0){prog(.15+.8*a/NA);await tick()}
       const az=a*2*Math.PI/NA,sa=Math.sin(az),ca=Math.cos(az),cstA=cst-patt(az,az0);
       hp[0]=ob[0]=h0;
       for(let i=1;i<=NS;i++){
         const d=i*ds,la=lat+d*ca/110.57,lo=lng+d*sa/(111.32*cosl);
-        hp[i]=elev(la,lo,z);cc[i]=useCl?clutter(la,lo,z):0;ob[i]=hp[i]+CH[cc[i]];
+        hp[i]=elev(la,lo,z);cc[i]=useCl?clutter(la,lo,z):0;
+        let ch=CH[cc[i]];const bi=a*NS+i-1,n=bn[bi];
+        if(n){cc[i]=1;ch=Math.max(ch,CH[1]+Math.min(1,n*1500/(cellA*(i-0.5)*1e6))*(bh[bi]/n-CH[1]))} // גג ממוצע משוקלל לפי צפיפות המגדלים בתא
+        ob[i]=hp[i]+ch;
       }
       let sum=0;
       for(let j=1;j<=NS;j++){
@@ -331,7 +377,7 @@ async function run(){
         EV[ix]=E;
         if(E>=thr){C[ix]=E>=thr+30?4:E>=thr+20?3:E>=thr+10?2:1;aCov+=ar;if(d>maxD)maxD=d}
         else if(E0>=thr){
-          if(useCl&&E0-diffLoss(hp,hp,j,hT,hp[j]+hrx)>=thr){C[ix]=6;aBld+=ar}else{C[ix]=5;aTer+=ar}
+          if((useCl||useB)&&E0-diffLoss(hp,hp,j,hT,hp[j]+hrx)>=thr){C[ix]=6;aBld+=ar}else{C[ix]=5;aTer+=ar}
         }
       }
     }
@@ -374,6 +420,12 @@ async function run(){
         '<div class="note">ב-FM גשם כמעט לא מחליש את האות; מה שמשנה את הכיסוי הוא שבירת הגלים באטמוספרה, שמחושבת מ-5 נקודות באזור.</div></div>';
     }else h+='<div class="note'+(wxErr?' err':'')+'">'+(wxErr?'בדיקת מזג האוויר נכשלה – חושב באטמוספרה תקנית (k=1.33).':'מזג אוויר כבוי – אטמוספרה תקנית (k=1.33).')+'</div>';
     if(wantCl&&!useCl)h+='<div class="note err">נתוני המבנים לא נטענו – חושב לפי פני השטח בלבד.</div>';
+    if(bld){
+      const src=[];
+      if(bld.ta)src.push('GIS עיריית תל אביב-יפו: '+bld.ta.length+' מבנים');else if(bld.ta===null)src.push('<span class="err">GIS עיריית תל אביב לא נטען</span>');
+      if(bld.osm)src.push('OpenStreetMap (חיפה ושאר הערים): '+bld.osm.length+' מבנים');else if(bld.osm===null)src.push('<span class="err">מבני OpenStreetMap לא נטענו</span>');else src.push('ברדיוס מעל 60 ק״מ לא נטענים מבני OpenStreetMap');
+      h+='<div class="note">מבנים גבוהים (18 מ׳ ומעלה) לפי גובה אמיתי – '+src.join(' · ')+'.</div>';
+    }
     h+='<div class="note">'+(useCl?'מבנים וצמחייה: אזורים בנויים ויערות מזוהים ממפת OpenStreetMap ומחושבים כגובה גגות ממוצע (12 מ׳) והפסד גג-לרחוב – לא גובה מדויק של כל בניין. ':'')+'מקלט בגובה 1.5 מ׳. מודל מקורב, לא מחליף מדידה בשטח.</div>';
     $('out').innerHTML=h;legend();setTab('res');setMode('probe');st('');
   }catch(e){st('');$('st').innerHTML='<span class="err">שגיאה: '+(e.message||e)+'</span>'}
