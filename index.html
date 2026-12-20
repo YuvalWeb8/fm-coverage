@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>סימולטור כיסוי משדר FM</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;font:14px/1.4 system-ui,-apple-system,"Segoe UI",Arial,sans-serif;background:#0f172a;color:#e2e8f0}
+#map{position:absolute;inset:0;direction:ltr}
+#panel{position:absolute;z-index:1000;left:0;right:0;bottom:0;max-height:52vh;overflow:auto;background:#0f172aee;border-top:1px solid #334155;padding:10px 12px;border-radius:14px 14px 0 0}
+@media(min-width:760px){#panel{left:auto;right:12px;top:12px;bottom:auto;width:330px;max-height:calc(100% - 24px);border:1px solid #334155;border-radius:14px}}
+#head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+h1{font-size:16px;margin:0}
+#tog{background:none;border:1px solid #475569;color:#e2e8f0;border-radius:8px;padding:2px 10px;font-size:16px}
+#panel.min #body{display:none}
+#pos{color:#fbbf24;margin:6px 0;font-size:13px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+label{display:block;font-size:12px;color:#94a3b8}
+input[type=number],select{width:100%;margin-top:2px;padding:7px;border-radius:8px;border:1px solid #475569;background:#1e293b;color:#fff;font-size:15px}
+.full{grid-column:1/-1}
+.chk{display:flex;align-items:center;gap:8px;font-size:14px;color:#e2e8f0;margin:10px 0}
+.chk input{width:18px;height:18px}
+#go{width:100%;padding:11px;border:0;border-radius:10px;background:#2563eb;color:#fff;font-size:16px;font-weight:600}
+#go:disabled{background:#475569}
+#out{margin-top:10px;font-size:13px}
+#out b{color:#fff}
+.lg{display:flex;flex-wrap:wrap;gap:4px 12px;margin:8px 0}
+.lg span{display:flex;align-items:center;gap:5px}
+.lg i{width:14px;height:14px;border-radius:3px;display:inline-block}
+.note{color:#94a3b8;font-size:12px;margin-top:6px}
+.err{color:#f87171}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="panel">
+  <div id="head"><h1>סימולטור כיסוי משדר FM</h1><button id="tog" aria-label="כווץ/הרחב">▾</button></div>
+  <div id="body">
+    <div id="pos">לחץ על המפה כדי למקם את המשדר</div>
+    <div class="grid">
+      <label>תדר (MHz)<input id="f" type="number" value="98" min="76" max="108" step="0.1"></label>
+      <label>הספק משדר (W)<input id="p" type="number" value="100" min="0.01" step="any"></label>
+      <label>גובה אנטנה מעל הקרקע (מ')<input id="h" type="number" value="20" min="1" max="500"></label>
+      <label>אנטנה SIRA FM-04<select id="g">
+        <option value="2">דיפול יחיד (2 dBd)</option>
+        <option value="5">2 קומות (5 dBd)</option>
+        <option value="8">4 קומות (8 dBd)</option>
+        <option value="9.8">6 קומות (9.8 dBd)</option>
+        <option value="11">8 קומות (11 dBd)</option>
+        <option value="12.8">12 קומות (12.8 dBd)</option></select></label>
+      <label>כיוון האנטנה (° מהצפון)<input id="az" type="number" value="0" min="0" max="359"></label>
+      <label>רדיוס בדיקה (ק"מ)<input id="r" type="number" value="40" min="2" max="150"></label>
+      <label>סוג מקלט<select id="rx">
+        <option value="34">רדיו רכב / מקלט טוב</option>
+        <option value="48">רדיו נייד / טלפון</option>
+        <option value="54">סטריאו נקי</option></select></label>
+    </div>
+    <label class="chk"><input id="wx" type="checkbox" checked>התחשב במזג האוויר באזור</label>
+    <button id="go" disabled>חשב כיסוי</button>
+    <div id="out"></div>
+  </div>
+</div>
+<script>
+const $=id=>document.getElementById(id),RAD=Math.PI/180,lg=Math.log10;
+const map=L.map('map',{zoomControl:false}).setView([32.8,35.05],10);
+L.control.zoom({position:'topleft'}).addTo(map);
+const osm=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+const topo=L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',{maxZoom:17,attribution:'© OpenTopoMap © OpenStreetMap'});
+L.control.layers({'מפה':osm,'טופוגרפית':topo},null,{position:'topleft'}).addTo(map);
+
+let tx=null,marker=null,overlay=null,ring=null,busy=false;
+$('tog').onclick=()=>{const m=$('panel').classList.toggle('min');$('tog').textContent=m?'▴':'▾'};
+map.on('click',e=>{
+  if(busy)return;
+  tx=e.latlng;
+  if(marker)marker.setLatLng(tx);else marker=L.circleMarker(tx,{radius:8,color:'#fff',weight:2,fillColor:'#ef4444',fillOpacity:1}).addTo(map);
+  clearResult();
+  $('pos').textContent='משדר: '+tx.lat.toFixed(5)+', '+tx.lng.toFixed(5);
+  $('go').disabled=false;
+});
+function clearResult(){if(overlay){overlay.remove();overlay=null}if(ring){ring.remove();ring=null}}
+
+/* ---------- גובה פני שטח: אריחי Terrarium (AWS Open Data) ---------- */
+const tileData=new Map();
+function loadTile(k){return new Promise(res=>{
+  const im=new Image();im.crossOrigin='anonymous';
+  im.onload=()=>{try{const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(im,0,0);res(g.getImageData(0,0,256,256).data)}catch(e){res(null)}};
+  im.onerror=()=>res(null);
+  im.src='https://s3.amazonaws.com/elevation-tiles-prod/terrarium/'+k+'.png';
+})}
+function px(lat,lng,z){const n=256*2**z,s=Math.sin(lat*RAD);return[(lng+180)/360*n,(0.5-Math.log((1+s)/(1-s))/(4*Math.PI))*n]}
+function elev(lat,lng,z){
+  const[X,Y]=px(lat,lng,z),d=tileData.get(z+'/'+(X>>8)+'/'+(Y>>8));
+  if(!d)return 0;
+  const i=(((Y&255)<<8)|(X&255))<<2,h=d[i]*256+d[i+1]+d[i+2]/256-32768;
+  // עומק ים נחשב 0, פרט לבקע הירדן / ים המלח שנמצאים מתחת לפני הים
+  return h<0&&!(lng>35.3&&lng<35.75&&lat>30.8&&lat<33.1)?0:h;
+}
+function pickZoom(lat,R){for(let z=12;z>5;z--){const t=40075*Math.cos(lat*RAD)/2**z;if((2*R/t+1)**2<=36)return z}return 5}
+async function loadArea(lat,lng,R,z){
+  if(tileData.size>120)tileData.clear();
+  const dLat=R/110.57,dLng=R/(111.32*Math.cos(lat*RAD));
+  const[x0,y0]=px(lat+dLat,lng-dLng,z),[x1,y1]=px(lat-dLat,lng+dLng,z),jobs=[];
+  let bad=0,all=0;
+  for(let x=x0>>8;x<=(x1>>8);x++)for(let y=y0>>8;y<=(y1>>8);y++){
+    const k=z+'/'+x+'/'+y;all++;
+    if(tileData.has(k)){if(!tileData.get(k))bad++;continue}
+    jobs.push(loadTile(k).then(d=>{tileData.set(k,d);if(!d)bad++}));
+  }
+  await Promise.all(jobs);
+  if(bad===all)throw new Error('לא ניתן לטעון נתוני גובה (בדוק חיבור אינטרנט)');
+}
+
+/* ---------- מזג אוויר: Open-Meteo, משדר + 4 נקודות באזור ---------- */
+const Nref=(T,RH,P)=>{const e=RH/100*6.112*Math.exp(17.62*T/(243.12+T)),K=T+273.15;return 77.6/K*(P+4810*e/K)};
+const wdesc=c=>c===0?'בהיר':c<4?'מעונן חלקית':c<50?'ערפל':c<70?'גשם':c<80?'שלג':c<95?'ממטרים':'סופת רעמים';
+async function weather(lat,lng,R){
+  const a=R/2/110.57,b=R/2/(111.32*Math.cos(lat*RAD)),lv=[925,850,700];
+  const P=[[lat,lng],[lat+a,lng],[lat-a,lng],[lat,lng+b],[lat,lng-b]];
+  const u='https://api.open-meteo.com/v1/forecast?latitude='+P.map(p=>p[0].toFixed(3))+'&longitude='+P.map(p=>p[1].toFixed(3))+
+    '&current=temperature_2m,relative_humidity_2m,surface_pressure,precipitation,wind_speed_10m,weather_code&hourly='+
+    lv.map(l=>`temperature_${l}hPa,relative_humidity_${l}hPa,geopotential_height_${l}hPa`)+'&forecast_days=1&timezone=auto';
+  const r=await fetch(u);if(!r.ok)throw new Error('weather');
+  let j=await r.json();if(!Array.isArray(j))j=[j];
+  const grads=[];let rain=0;
+  for(const o of j){
+    const c=o.current,h=o.hourly;rain=Math.max(rain,c.precipitation||0);
+    const i=Math.max(0,h.time.findIndex(t=>t.slice(0,13)===c.time.slice(0,13)));
+    const Ns=Nref(c.temperature_2m,c.relative_humidity_2m,c.surface_pressure);
+    for(const l of lv){
+      const z=h['geopotential_height_'+l+'hPa'][i],T=h['temperature_'+l+'hPa'][i],RH=h['relative_humidity_'+l+'hPa'][i];
+      if(z==null||T==null||RH==null||z<o.elevation+150||l>c.surface_pressure-10)continue;
+      grads.push((Nref(T,RH,l)-Ns)/((z-o.elevation)/1000));break;
+    }
+  }
+  let k=4/3,g=null;
+  if(grads.length){g=grads.reduce((s,v)=>s+v,0)/grads.length;k=g<=-125?5:Math.min(5,Math.max(0.7,157/(157+g)))}
+  return{k,g,rain,cur:j[0].current};
+}
+
+/* ---------- התפשטות: מרחב חופשי / אדמה מישורית + עקיפה (ITU-R P.526, 3 להבים) ---------- */
+let _nu,_i,ds,lam,Re2;
+function nuMax(hp,a,b,ha,hb){
+  _nu=-9;_i=-1;const D=(b-a)*ds;
+  for(let i=a+1;i<b;i++){
+    const d1=(i-a)*ds,d2=(b-i)*ds;
+    const nu=(hp[i]+d1*d2*1000/Re2-(ha+(hb-ha)*d1/D))*Math.sqrt(2*D/(lam*d1*d2*1000));
+    if(nu>_nu){_nu=nu;_i=i}
+  }
+}
+const J=v=>v>-0.78?6.9+20*lg(Math.sqrt((v-0.1)**2+1)+v-0.1):0;
+function diffLoss(hp,j,hT,hR){
+  nuMax(hp,0,j,hT,hR);if(_i<0||_nu<=-0.78)return 0;
+  const m=_i,Jp=J(_nu),hm=hp[m];let s=10+0.04*j*ds;
+  nuMax(hp,0,m,hT,hm);if(_i>=0)s+=J(_nu);
+  nuMax(hp,m,j,hm,hR);if(_i>=0)s+=J(_nu);
+  return Jp+(1-Math.exp(-Jp/6))*s;
+}
+
+const COL=[null,[249,115,22,170],[250,204,21,170],[34,197,94,170],[190,24,93,150]];
+async function run(){
+  if(!tx||busy)return;
+  busy=true;$('go').disabled=true;$('go').textContent='מחשב…';$('out').textContent='טוען נתוני שטח…';
+  try{
+    const lat=tx.lat,lng=tx.lng,cosl=Math.cos(lat*RAD);
+    const f=Math.min(108,Math.max(76,+$('f').value||98)),Pw=Math.max(0.001,+$('p').value||1),Gd=+$('g').value,G=Gd+2.15,az0=(+$('az').value||0)*RAD;
+    const ht=Math.max(1,+$('h').value||10),R=Math.min(150,Math.max(2,+$('r').value||40)),thr=+$('rx').value,hrx=1.5;
+    const z=pickZoom(lat,R);
+    await loadArea(lat,lng,R,z);
+    let k=4/3,wx=null,wxErr=false;
+    if($('wx').checked){$('out').textContent='בודק מזג אוויר…';try{wx=await weather(lat,lng,R);k=wx.k}catch(e){wxErr=true}}
+    $('out').textContent='מחשב כיסוי…';await new Promise(r=>setTimeout(r,30));
+
+    const NA=360,NS=160;ds=R/NS;lam=299.792/f;Re2=2*k*6371;
+    const C=new Uint8Array(NA*NS),hp=new Float32Array(NS+1);
+    const h0=elev(lat,lng,z),hT=h0+ht,cst=10*lg(Pw*1000)+G+20*lg(f)+77.2,fs0=32.45+20*lg(f);
+    let aCov=0,aBlk=0,maxD=0;const cellA=2*Math.PI/NA*ds*ds;
+    for(let a=0;a<NA;a++){
+      const az=a*2*Math.PI/NA,sa=Math.sin(az),ca=Math.cos(az);
+      // דיאגרמת קרינה אופקית של FM-04: ‎-3dB ב-±105° מהכיוון המועדף (לפי דף הנתונים)
+      const cstA=cst-3*(1-Math.cos(az-az0))/(1-Math.cos(105*RAD));
+      hp[0]=h0;for(let i=1;i<=NS;i++){const d=i*ds;hp[i]=elev(lat+d*ca/110.57,lng+d*sa/(111.32*cosl),z)}
+      let sum=0;
+      for(let j=1;j<=NS;j++){
+        sum+=hp[j];
+        const d=j*ds,heff=Math.max(ht,hT-sum/j);
+        const E0=cstA-Math.max(fs0+20*lg(d),120+40*lg(d)-20*lg(heff)-20*lg(hrx));
+        if(E0<thr)continue;
+        const E=E0-diffLoss(hp,j,hT,hp[j]+hrx),ar=cellA*(j-0.5);
+        let c;
+        if(E>=thr){c=E>=thr+20?3:E>=thr+10?2:1;aCov+=ar;if(d>maxD)maxD=d}else{c=4;aBlk+=ar}
+        C[a*NS+j-1]=c;
+      }
+    }
+
+    // ציור שכבת הכיסוי
+    const S=600,cv=document.createElement('canvas');cv.width=cv.height=S;
+    const ctx=cv.getContext('2d'),im=ctx.createImageData(S,S),px8=im.data;
+    const dLat=R/110.57,dLng=R/(111.32*cosl),my=l=>Math.log(Math.tan(Math.PI/4+l*RAD/2));
+    const mN=my(lat+dLat),mS=my(lat-dLat);
+    for(let y=0;y<S;y++){
+      const la=(2*Math.atan(Math.exp(mN+(mS-mN)*(y+0.5)/S))-Math.PI/2)/RAD,dy=(la-lat)*110.57;
+      for(let x=0;x<S;x++){
+        const dx=((x+0.5)/S*2-1)*R,d=Math.hypot(dx,dy);if(d>R)continue;
+        const j=Math.min(NS,Math.max(1,Math.round(d/ds)));
+        const a=((Math.round(Math.atan2(dx,dy)*NA/(2*Math.PI))%NA)+NA)%NA,c=COL[C[a*NS+j-1]];
+        if(c){const o=(y*S+x)*4;px8[o]=c[0];px8[o+1]=c[1];px8[o+2]=c[2];px8[o+3]=c[3]}
+      }
+    }
+    ctx.putImageData(im,0,0);
+    clearResult();
+    const bounds=[[lat-dLat,lng-dLng],[lat+dLat,lng+dLng]];
+    overlay=L.imageOverlay(cv.toDataURL(),bounds,{opacity:0.75,interactive:false}).addTo(map);
+    const al=R*0.2;
+    ring=L.layerGroup([L.circle(tx,{radius:R*1000,color:'#94a3b8',weight:1,dashArray:'6 6',fill:false,interactive:false}),
+      L.polyline([tx,[lat+al*Math.cos(az0)/110.57,lng+al*Math.sin(az0)/(111.32*cosl)]],{color:'#ef4444',weight:3,interactive:false})]).addTo(map);
+    marker.bringToFront();map.fitBounds(bounds);
+
+    const tot=Math.PI*R*R,pc=v=>(v/tot*100).toFixed(0)+'%';
+    let h='<div class="lg"><span><i style="background:#22c55e"></i>קליטה חזקה</span><span><i style="background:#facc15"></i>טובה</span><span><i style="background:#f97316"></i>גבולית</span><span><i style="background:#be185d"></i>חסום ע"י השטח</span></div>'+
+      'שטח מכוסה: <b>'+aCov.toFixed(0)+' קמ"ר</b> ('+pc(aCov)+' מהעיגול)<br>'+
+      'חסום ע"י הרים/שטח: <b>'+aBlk.toFixed(0)+' קמ"ר</b> ('+pc(aBlk)+')<br>'+
+      'ERP בכיוון הראשי: <b>'+(Pw*10**(Gd/10)).toFixed(0)+' W</b>'+(Pw>750?' <span class="err">(מעל 750W נדרש מחבר 7/16 או EIA)</span>':'')+'<br>'+
+      'טווח קליטה מרבי: <b>'+maxD.toFixed(1)+' ק"מ</b> · גובה האתר: <b>'+h0.toFixed(0)+' מ\'</b><br>';
+    if(wx){
+      const c=wx.cur,st=wx.k<1.2?'תת-שבירה – טווח מקוצר':wx.k<1.5?'תנאים רגילים':wx.k<2.5?'על-שבירה – טווח מוארך':'תעלה אטמוספרית (Ducting) – טווח חריג';
+      h+='<hr style="border-color:#334155">מזג אוויר במשדר: <b>'+wdesc(c.weather_code)+'</b>, '+c.temperature_2m+'°C, לחות '+c.relative_humidity_2m+'%, לחץ '+Math.round(c.surface_pressure)+' hPa, רוח '+c.wind_speed_10m+' קמ"ש, גשם '+(c.precipitation||0)+' מ"מ<br>'+
+        'מקדם שבירה אזורי: <b>k='+wx.k.toFixed(2)+'</b> ('+st+')'+
+        '<div class="note">ב-FM גשם כמעט לא מחליש את האות; מה שמשנה את הכיסוי הוא שבירת הגלים באטמוספרה (טמפרטורה, לחות ולחץ לפי גובה), שמחושבת מ-5 נקודות באזור.</div>';
+    }else h+='<div class="note'+(wxErr?' err':'')+'">'+(wxErr?'בדיקת מזג האוויר נכשלה – חושב באטמוספרה תקנית (k=1.33).':'מזג אוויר כבוי – אטמוספרה תקנית (k=1.33).')+'</div>';
+    h+='<div class="note">מודל מקורב (מקלט בגובה 1.5 מ\', ללא מבנים וצמחייה). לא מחליף מדידה בשטח.</div>';
+    $('out').innerHTML=h;
+  }catch(e){$('out').innerHTML='<span class="err">שגיאה: '+(e.message||e)+'</span>'}
+  busy=false;$('go').disabled=false;$('go').textContent='חשב כיסוי';
+}
+$('go').onclick=run;
+</script>
+</body>
+</html>
